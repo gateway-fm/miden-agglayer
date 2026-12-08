@@ -742,6 +742,13 @@ services:
   agglayer:
     image: ghcr.io/agglayer/agglayer:0.6.1
     restart: on-failure
+    # The SP1 native executor keeps the guest memory image and the trace ring
+    # in POSIX shared memory (/dev/shm). Docker's default 64 MiB cap raises
+    # SIGBUS ("Child native executor crashed, signal: 7") once a certificate
+    # needs more than that (a 14-bridge/31-claim one died; a 20-bridge one
+    # peaked at ~100 MB), and aggsender then resends the InError certificate
+    # every second forever.
+    shm_size: "2g"
     command: ["/usr/local/bin/agglayer", "run", "--cfg=/etc/agglayer/config.toml"]
     ports:
       - "127.0.0.1:4443:4443"
