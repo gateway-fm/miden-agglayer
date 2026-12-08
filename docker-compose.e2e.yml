@@ -132,32 +132,68 @@ services:
   # production — and is copied to /data/accounts/faucet_operator.mac, where the
   # fee-funder sidecar has always read it. Base fee 7 mirrors the live testnet
   # (#201: fees ENABLED in e2e so the battery exercises the real funding path).
-  node-bootstrap-validator:
+  # NODE v0.18.4 GENESIS: `miden-validator genesis` is gone. The genesis block
+  # is built by the separate `miden-genesis` binary (its own image, built by
+  # run-all.sh from the same pinned checkout), which also takes the validator
+  # set and the block-signing quorum (`--validator.quorum`; 1 of our 1). The
+  # validator only derives its public key and seeds its database from the
+  # block (mirrors upstream scripts/run-node.sh at v0.18.4).
+  node-genesis-pubkey:
     image: miden-validator
     volumes:
       - node_data:/data
-      - ./fixtures/genesis:/genesis:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         set -e
         if [ -f /data/validator/.bootstrapped ]; then echo "validator already bootstrapped"; exit 0; fi
-        rm -rf /data/genesis /data/validator /data/accounts
+        rm -rf /data/genesis /data/validator /data/accounts /data/validator-1.pubkey
         mkdir -p /data/genesis /data/validator /data/accounts
         # Insecure local-dev signing key — run-node.sh's VALIDATOR_1_KEY_HEX.
         VALIDATOR_SIGNING_KEY=0101010101010101010101010101010101010101010101010101010101010101
-        VALIDATOR_PUBKEY=$$(miden-validator pubkey --signing-key.hex "$$VALIDATOR_SIGNING_KEY")
-        miden-validator genesis \
+        # NOT under /data/genesis: `miden-genesis build` refuses a non-empty
+        # genesis-block directory.
+        miden-validator pubkey --signing-key.hex "$$VALIDATOR_SIGNING_KEY" > /data/validator-1.pubkey
+        echo "validator-1 pubkey: $$(cat /data/validator-1.pubkey)"
+
+  node-genesis:
+    image: miden-genesis
+    volumes:
+      - node_data:/data
+      - ./fixtures/genesis:/genesis:ro
+    entrypoint: ["/bin/sh", "-c"]
+    depends_on:
+      node-genesis-pubkey:
+        condition: service_completed_successfully
+    command:
+      - |
+        set -e
+        if [ -f /data/validator/.bootstrapped ]; then echo "validator already bootstrapped"; exit 0; fi
+        miden-genesis build \
           --genesis-block-directory /data/genesis \
           --accounts-directory /data/accounts \
           --native-faucet /genesis/native_faucet.mac \
           --funding-account /genesis/faucet_operator.mac \
           --verification-base-fee 7 \
           --timestamp 1717344256 \
-          --validator.key "$$VALIDATOR_PUBKEY"
+          --validator.key "$$(cat /data/validator-1.pubkey)" \
+          --validator.quorum 1
         # genesis writes only the accounts it generates; the imported funding
         # account is the fee-funder's spend source, so place it where it reads.
         cp /genesis/faucet_operator.mac /data/accounts/faucet_operator.mac
+
+  node-bootstrap-validator:
+    image: miden-validator
+    volumes:
+      - node_data:/data
+    entrypoint: ["/bin/sh", "-c"]
+    depends_on:
+      node-genesis:
+        condition: service_completed_successfully
+    command:
+      - |
+        set -e
+        if [ -f /data/validator/.bootstrapped ]; then echo "validator already bootstrapped"; exit 0; fi
         miden-validator bootstrap \
           --data-directory /data/validator \
           --genesis /data/genesis/genesis.dat
@@ -219,12 +255,13 @@ services:
       - --signing-key.hex=0101010101010101010101010101010101010101010101010101010101010101
       # Shared transaction encryption key — run-node.sh's ENCRYPTION_KEY_HEX.
       - --encryption-key.hex=0303030303030303030303030303030303030303030303030303030303030303
-      # Threshold-storage material — the vendored INSECURE dev fixture (see the
-      # bootstrap comment above). Epoch mirrors upstream run-node.sh.
-      - --storage-key.epoch=0909090909090909090909090909090909090909090909090909090909090909
-      - --storage-key.setup-context=/storage-key/setup-context.wire
-      - --storage-key.public-key-set=/storage-key/public-key-set.wire
-      - --storage-key.secret-share=/storage-key/secret-share.wire
+      # Threshold-storage material — v0.18.4 takes ONE bundle file per
+      # participant (vendored from upstream scripts/testdata/insecure-storage-key,
+      # participant 1 — the INSECURE dev fixture, see the bootstrap comment).
+      - --storage-key.file=/storage-key/validator-1/storage-key.bundle
+      # BREAKING in v0.18.4: a trusted full-node RPC the validator can catch up
+      # from after missing blocks. Our sequencer's RPC is the only node here.
+      - --recovery.url=http://miden-node:57291
 
   tx-prover:
     image: miden-remote-prover
@@ -319,7 +356,9 @@ services:
           --validator.url=http://validator:50101 \
           --ntx-builder.url=http://ntx-builder:50301 \
           --batch.builder.wallet-account-id=0xcc0000000000dd010000ee000000ff \
-          --rpc.network-tx-auth-header-value=${MIDEN_NTX_AUTH:-e2e-ntx-secret}
+          --rpc.network-tx-auth-header-value=${MIDEN_NTX_AUTH:-e2e-ntx-secret} \
+          --internal.listen=0.0.0.0:50201 \
+          --admin.listen=127.0.0.1:51000
 
   ntx-builder:
     image: miden-ntx-builder

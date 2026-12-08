@@ -143,6 +143,17 @@ fi
 PRE_TWIN="$(pgquery "SELECT COUNT(*) FROM monitor_twin_notes")"
 PRE_EM="$(pgquery "SELECT COUNT(*) FROM monitor_expected_mints")"
 log "Pre-restart counts: burn_serials=$PRE_COUNT twin_notes=$PRE_TWIN expected_mints=$PRE_EM"
+# Row-level snapshots (#206): the restart-survival property is "no row the
+# proxy persisted before the restart is gone afterwards", not "the chain
+# produced nothing in the restart window". The reconciler's post-restart
+# sweep legitimately records notes (e.g. the consumed UpdateGerNote of the
+# deposit above) that the live path had not observed before the snapshot;
+# such rows are new NoteIds, never a second commitment under a known one.
+PRE_BURN_ROWS="$(mktemp)"; POST_BURN_ROWS="$(mktemp)"
+PRE_TWIN_ROWS="$(mktemp)"; POST_TWIN_ROWS="$(mktemp)"
+trap 'rm -f "$PRE_BURN_ROWS" "$POST_BURN_ROWS" "$PRE_TWIN_ROWS" "$POST_TWIN_ROWS"' EXIT
+pgquery "SELECT encode(serial,'hex') FROM monitor_burn_serials ORDER BY 1" > "$PRE_BURN_ROWS"
+pgquery "SELECT encode(note_id,'hex') || ':' || encode(commitment,'hex') FROM monitor_twin_notes ORDER BY 1" > "$PRE_TWIN_ROWS"
 
 # ── Step 3: restart the proxy. The Postgres container is left alone.
 step "Restarting $AGGLAYER_CONTAINER (PG is untouched)..."
@@ -169,12 +180,20 @@ POST_TWIN="$(pgquery "SELECT COUNT(*) FROM monitor_twin_notes")"
 POST_EM="$(pgquery "SELECT COUNT(*) FROM monitor_expected_mints")"
 log "Post-restart counts: burn_serials=$POST_COUNT twin_notes=$POST_TWIN expected_mints=$POST_EM"
 
-if [[ "$POST_COUNT" -ne "$PRE_COUNT" ]]; then
-    fail "monitor_burn_serials count changed across restart: $PRE_COUNT → $POST_COUNT"
+pgquery "SELECT encode(serial,'hex') FROM monitor_burn_serials ORDER BY 1" > "$POST_BURN_ROWS"
+pgquery "SELECT encode(note_id,'hex') || ':' || encode(commitment,'hex') FROM monitor_twin_notes ORDER BY 1" > "$POST_TWIN_ROWS"
+LOST_BURN="$(comm -23 "$PRE_BURN_ROWS" "$POST_BURN_ROWS")"
+LOST_TWIN="$(comm -23 "$PRE_TWIN_ROWS" "$POST_TWIN_ROWS")"
+[[ -z "$LOST_BURN" ]] || fail "monitor_burn_serials rows LOST across restart ($PRE_COUNT → $POST_COUNT): $LOST_BURN"
+[[ -z "$LOST_TWIN" ]] || fail "monitor_twin_notes rows LOST across restart ($PRE_TWIN → $POST_TWIN): $LOST_TWIN"
+NEW_TWIN="$(comm -13 "$PRE_TWIN_ROWS" "$POST_TWIN_ROWS")"
+if [[ -n "$NEW_TWIN" ]]; then
+    log "monitor_twin_notes gained $(wc -l <<<"$NEW_TWIN" | tr -d ' ') row(s) in the restart window (late observations, #206): $(cut -c1-16 <<<"$NEW_TWIN" | tr '\n' ' ')"
 fi
-if [[ "$POST_TWIN" -ne "$PRE_TWIN" ]]; then
-    fail "monitor_twin_notes count changed across restart: $PRE_TWIN → $POST_TWIN"
-fi
+# A spurious/phantom row would surface as a second commitment under an
+# already-known NoteId — the twin signature itself. There must be none.
+TWINS="$(pgquery "SELECT encode(note_id,'hex') FROM monitor_twin_notes GROUP BY note_id HAVING COUNT(*) > 1")"
+[[ -z "$TWINS" ]] || fail "monitor_twin_notes holds multiple commitments for a NoteId after restart (twin signature): $TWINS"
 # expected_mints can legitimately shrink across restart if a long-pending
 # entry hit threshold during the restart window and was cleared; that's
 # the Bug B one-shot behaviour, not a regression. We assert it didn't

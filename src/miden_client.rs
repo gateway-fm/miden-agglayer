@@ -111,7 +111,12 @@ pub(crate) fn network_target_foreign_account(
 ) -> anyhow::Result<miden_client::transaction::ForeignAccount> {
     miden_client::transaction::ForeignAccount::public(
         target,
-        miden_client::rpc::domain::account::AccountStorageRequirements::default(),
+        // client 0.18+: `AccountFetch` replaces `AccountStorageRequirements`
+        // and defaults to skipping the vault. `VaultFetch::Always` keeps the
+        // 0.17 behaviour (vault fetched with the inputs) for the network
+        // target; storage stays header-only, as before.
+        miden_client::rpc::domain::account::AccountFetch::new()
+            .with_vault(miden_client::rpc::domain::account::VaultFetch::Always),
     )
     .map_err(|e| anyhow::anyhow!("declaring network target {target} as a foreign account: {e:?}"))
 }
@@ -1053,9 +1058,14 @@ impl MidenClient {
         let mut backoff = BACKOFF_MIN;
         loop {
             let store_path = store_dir.join("store.sqlite3");
-            crate::sqlite_pragmas::open_store_connection(&store_path).with_context(|| {
-                format!("failed to configure sqlite store {}", store_path.display())
+            let conn =
+                crate::sqlite_pragmas::open_store_connection(&store_path).with_context(|| {
+                    format!("failed to configure sqlite store {}", store_path.display())
+                })?;
+            scrub_pre_018_rpc_limits(&conn).with_context(|| {
+                format!("scrubbing pre-0.18 settings in {}", store_path.display())
             })?;
+            drop(conn);
             let mut builder = ClientBuilder::new()
                 .rpc(build_rpc_client(
                     &node_endpoint,
@@ -1939,5 +1949,89 @@ mod tests {
             )
             .into();
         assert!(!is_stale_foreign_account_error(&unrelated));
+    }
+}
+
+/// Removes the client's persisted `rpc_limits` setting when it carries the
+/// pre-0.18 encoding.
+///
+/// miden-client 0.18 added `vault_assets_limit` to `RpcLimits` (five `u32`s,
+/// 20 bytes). A store written by a 0.17 client holds the four-field form (16
+/// bytes); the 0.18+ client cannot deserialize it and fails its first sync,
+/// so an in-place image upgrade of a live outpost would never come up
+/// (upstream notes this as "a store from an earlier version does not load").
+/// The setting is a cache of the node's limits: dropping the stale row makes
+/// the client refetch it on the first sync, and nothing else in the schema
+/// changed between 0.17.5 and 0.19.0 (same migration set, `user_version` 2).
+/// A fresh store has no `settings` table yet; that is not an error.
+fn scrub_pre_018_rpc_limits(conn: &rusqlite::Connection) -> anyhow::Result<()> {
+    const PRE_018_RPC_LIMITS_LEN: i64 = 16;
+    match conn.execute(
+        "DELETE FROM settings WHERE scope = 0 AND name = 'rpc_limits' AND length(value) = ?1",
+        [PRE_018_RPC_LIMITS_LEN],
+    ) {
+        Ok(0) => Ok(()),
+        Ok(removed) => {
+            tracing::warn!(
+                target: crate::COMPONENT,
+                removed,
+                "removed the client's pre-0.18 rpc_limits setting (16-byte encoding); \
+                 the 0.19 client refetches the node's limits on its first sync"
+            );
+            Ok(())
+        }
+        Err(rusqlite::Error::SqliteFailure(_, Some(msg))) if msg.contains("no such table") => {
+            Ok(())
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[cfg(test)]
+mod pre_018_scrub_tests {
+    use super::scrub_pre_018_rpc_limits;
+
+    fn store_with_rpc_limits(value: &[u8]) -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (scope INTEGER NOT NULL, name TEXT NOT NULL, value BLOB NOT NULL, \
+             PRIMARY KEY (scope, name));",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO settings (scope, name, value) VALUES (0, 'rpc_limits', ?1)",
+            [value],
+        )
+        .unwrap();
+        conn
+    }
+
+    fn rpc_limits_rows(conn: &rusqlite::Connection) -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM settings WHERE scope = 0 AND name = 'rpc_limits'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn drops_the_four_field_pre_018_encoding() {
+        let conn = store_with_rpc_limits(&[0u8; 16]);
+        scrub_pre_018_rpc_limits(&conn).unwrap();
+        assert_eq!(rpc_limits_rows(&conn), 0);
+    }
+
+    #[test]
+    fn keeps_the_five_field_encoding() {
+        let conn = store_with_rpc_limits(&[0u8; 20]);
+        scrub_pre_018_rpc_limits(&conn).unwrap();
+        assert_eq!(rpc_limits_rows(&conn), 1);
+    }
+
+    #[test]
+    fn tolerates_a_store_without_settings_table() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        scrub_pre_018_rpc_limits(&conn).unwrap();
     }
 }

@@ -254,16 +254,20 @@ install-tools: ## Install development tools
 #
 # Bumping checklist: Makefile (REF + COMMIT) and run-all.sh (URL/REF/COMMIT).
 MIDEN_NODE_GIT_URL := https://github.com/0xMiden/node.git
-# v0.17.1 (stable). Its lock pins protocol 0.17.1 (ours too) + VM 0.35.0 (ours
-# too). No source patch, no vendor patch. v0.17 changed the bootstrap: genesis
-# imports the native faucet + funding account as files, the sequencer needs a
-# deployed fee collector and a batch-builder wallet id, and the node account
-# allowlist is disabled for e2e — all in docker-compose.e2e.yml.
-MIDEN_NODE_GIT_REF := v0.17.1
+# v0.18.4 (stable). Its lock pins protocol 0.19.0 (ours too) + VM 0.36.6 (ours
+# too, exact). No source patch, no vendor patch. v0.18.4 is the first node that
+# can run an m-of-n validator quorum; it changed the bootstrap again: genesis
+# is built by the separate `miden-genesis` binary (5th image, `--validator.quorum`),
+# the validator takes one `--storage-key.file` bundle and a mandatory
+# `--recovery.url`, and the sequencer exposes internal + admin listeners —
+# all in docker-compose.e2e.yml. (v0.17 history: genesis imports the native
+# faucet + funding account as files, the sequencer needs a deployed fee
+# collector and a batch-builder wallet id, node account allowlist disabled.)
+MIDEN_NODE_GIT_REF := v0.18.4
 # The exact commit the tag points at (verified by `git ls-remote` at pin
 # time). run-all.sh checks the checkout's HEAD against this so a fork cannot
 # shadow the tag. Bump BOTH together.
-MIDEN_NODE_GIT_COMMIT := 3d70821085e9050720fb179a54a52fe8566dfa72
+MIDEN_NODE_GIT_COMMIT := 38f73b2d6062931c4d6847763ce67560a53a346e
 
 # Remote-custody overlay. Applies to the BASE e2e stack too, not just l2l2:
 # without it `make e2e-up` can only run local-keystore custody, and every

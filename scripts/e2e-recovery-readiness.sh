@@ -406,9 +406,17 @@ CLAIM_BLOCK="$(pgq "SELECT block_number FROM synthetic_logs WHERE lower(transact
 AGGKIT_DEADLINE=$(( $(date +%s) + 240 ))
 AGGKIT_MAXBLK=0
 while :; do
+    # `|| true`: under `set -euo pipefail` a grep with no match yet (aggkit was
+    # just force-recreated and has not logged a processed block) fails the
+    # pipeline and exits the script silently before the `:-0` fallback below.
+    # aggkit <= 0.9 logged `bridgesync/processor.go ... block N processed`; 0.10
+    # logs the L2 bridge processor at debug level only, but its aggsender PP
+    # flow logs the L2 range it evaluated (`... range: A - B ...`), and that
+    # range comes from the L2BridgeSyncer's processed blocks. Take the highest
+    # block either source reports.
     AGGKIT_MAXBLK="$(docker logs "$AGGKIT_CONTAINER" 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' \
-        | grep -aE 'bridgesync/processor\.go.*block [0-9]+ processed' \
-        | grep -aoE 'block [0-9]+ processed' | grep -aoE '[0-9]+' | sort -n | tail -1)"
+        | { grep -aE 'bridgesync/processor\.go.*block [0-9]+ processed|builder_flow_pp\.go.*range: [0-9]+ - [0-9]+' || true; } \
+        | grep -aoE 'block [0-9]+ processed|range: [0-9]+ - [0-9]+' | grep -aoE '[0-9]+$' | sort -n | tail -1 || true)"
     AGGKIT_MAXBLK="${AGGKIT_MAXBLK:-0}"
     [[ "$AGGKIT_MAXBLK" -ge "$CLAIM_BLOCK" ]] && break
     [[ $(date +%s) -ge $AGGKIT_DEADLINE ]] && break

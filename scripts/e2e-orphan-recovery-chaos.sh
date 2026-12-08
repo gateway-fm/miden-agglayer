@@ -93,6 +93,14 @@ L1L2_LOG="$(mktemp /tmp/chaos-l1l2.XXXXXX.log)"
     # the fresh GER injects, the deposit becomes claimable, and the claim lands. Allow
     # 15 min end-to-end so "healed by at most a proxy restart" is what we measure, not
     # an arbitrary deadline shorter than the (bounded) self-heal latency.
+    # The inner flow's claim waits must also outlast the chaos: a claim submitted
+    # between two rounds is SIGKILLed with the proxy before it can log its commit,
+    # and the re-driven claim lands only after the last round (observed: first
+    # submit at +21 s after a restart, killed 24 s later, re-driven claim committed
+    # 22 s after the inner 60 s window had expired). Mirror e2e-recovery-scenarios:
+    # the exact-once balance assertion below is the real check, not the inner
+    # deadline.
+    CLAIM_SUBMIT_TIMEOUT=600 CLAIM_COMMIT_TIMEOUT=300 BALANCE_ATTEMPTS=40 \
     RECV_POLL_TRIES=90 RECV_POLL_INTERVAL=10 \
     env COMPOSE_PROJECT_NAME="$PROJECT" bash "$HERE/e2e-l1-to-l2.sh"
 ) > "$L1L2_LOG" 2>&1 &

@@ -24,7 +24,7 @@ state must be retained.
 ## Prerequisites
 
 The normal host needs Docker with Compose, Foundry (`cast`), Bash, `jq`, Python
-3, Node.js, and Rust 1.98.1 or newer. Fixture generation also needs Kurtosis.
+3, Node.js, and Rust 1.100.1 or newer. Fixture generation also needs Kurtosis.
 
 On macOS, the recovery scripts and log assertions require GNU utilities and
 `flock`. Use the C locale for shell parsing and UTC so Docker log queries match
@@ -36,12 +36,13 @@ export PATH="$(brew --prefix)/bin:$(brew --prefix coreutils)/libexec/gnubin:$(br
 export TZ=UTC LC_ALL=C
 ```
 
-Compose expects four locally built Miden images and one patched bridge-service
+Compose expects five locally built Miden images and one patched bridge-service
 image:
 
 | Image | Source used by repository scripts |
 |---|---|
-| `miden-validator` | `https://github.com/0xMiden/node.git` at `v0.17.0` |
+| `miden-genesis` | `https://github.com/0xMiden/node.git` at `v0.18.4` |
+| `miden-validator` | same checkout and ref |
 | `miden-node` | same checkout and ref |
 | `miden-ntx-builder` | same checkout and ref |
 | `miden-remote-prover` | same checkout and ref |
@@ -70,6 +71,7 @@ Compose consumes:
 ```bash
 cd ../miden-node-src
 for spec in \
+  "miden-genesis 1" \
   "miden-validator 50101" \
   "miden-node 57291" \
   "miden-ntx-builder 50301" \

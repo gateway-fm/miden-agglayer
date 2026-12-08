@@ -1,36 +1,33 @@
 # Insecure storage key
 
-These files hold a deterministic **2-of-3** threshold storage key for the miden
-node's encrypted-store feature. The e2e Compose stack runs a SINGLE validator;
-the participant-1 share (`secret-share.wire`) is what that validator mounts.
+These files hold a deterministic **two-of-three** storage key used by the docker-compose network and the benchmark smoke
+test to exercise threshold storage.
 
 Layout:
 
-- `setup-context.wire`, `public-key-set.wire` — the shared public setup.
-- `secret-share.wire` — participant 1's secret share; THE share the
-  single-validator Compose stack mounts.
+- `validator-<n>/storage-key.bundle`: the complete startup bundle for each participant, including the epoch, shared
+  public setup and its private share. Compose stages the matching bundle; the benchmark uses participant 1's bundle.
+
+Every validator must hold a **different** share. Mounting the same share into all three validators makes any 2-of-3
+recovery collapse to a single participant, which the combiner rejects — so threshold recovery would silently be
+impossible even though each validator stores encrypted records.
 
 This key is public and must not be used outside tests.
 
-Production bundles must use `miden-validator dkg validate`, which also checks
-genesis, the ceremony manifest, and signed transcripts.
+Compose checks each staged bundle with `miden-validator privacy dkg validate-fixture --bundle-file <FILE>` before it
+marks the local network as bootstrapped. This fixture-only check binds the secret share to its expected participant
+index. Production bundles must come from a successful `miden-validator privacy dkg participate` ceremony. That ceremony
+authenticates peers against their configured validator keys and confirms matching transcript and public output
+commitments before it reports success.
 
 ## Regenerating
 
-The fixture is derived deterministically by the node's
-`bin/validator/src/storage_key.rs` (`tests::values_for`). Run this inside a
-VERIFIED detached worktree at the pinned node commit (see `MIDEN_NODE_GIT_*`
-in the Makefile — e.g. `git worktree add --detach <dir>
-<MIDEN_NODE_GIT_COMMIT>`), then copy participant 1's share here under the
-root filename:
+The fixture is derived deterministically by `bin/validator/src/storage_key.rs` (`tests::values_for`). Regenerate it
+with:
 
 ```sh
 cargo test -p miden-validator --lib \
   storage_key::tests::write_insecure_storage_key_fixture -- --ignored
-# the generator also rewrites setup-context.wire + public-key-set.wire —
-# copy ALL three so the fixture never mixes key material
-cp scripts/testdata/insecure-storage-key/{setup-context.wire,public-key-set.wire} \
-  /path/to/miden-agglayer/fixtures/genesis/insecure-storage-key/
-cp scripts/testdata/insecure-storage-key/validator-1/secret-share.wire \
-  /path/to/miden-agglayer/fixtures/genesis/insecure-storage-key/secret-share.wire
 ```
+
+Update the embedded bundle bytes in `compose/validator.yml` to match when regenerating these fixtures.

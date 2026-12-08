@@ -114,7 +114,13 @@ log "  GER (L2 proxy):     $L2_GER_ADDRESS"
 # ── Step 4: Extract full L1 state and create Anvil genesis ───────────────────
 
 log "Getting L1 RPC URL from Kurtosis..."
-L1_RPC_URL="http://$($KURTOSIS port print "$ENCLAVE" el-1-geth-lighthouse rpc)"
+# kurtosis-cdk is not pinned; its default L1 execution client moved from geth
+# to reth, which renames the service (el-1-geth-lighthouse -> el-1-reth-lighthouse).
+# Detect the EL service instead of hardcoding it.
+L1_EL_SERVICE="$($KURTOSIS enclave inspect "$ENCLAVE" 2>/dev/null | grep -oE "el-1-[a-z]+-lighthouse" | head -1)"
+L1_EL_SERVICE="${L1_EL_SERVICE:-el-1-geth-lighthouse}"
+log "L1 EL service: $L1_EL_SERVICE"
+L1_RPC_URL="http://$($KURTOSIS port print "$ENCLAVE" "$L1_EL_SERVICE" rpc)"
 log "L1 RPC: $L1_RPC_URL"
 
 l1GenBlockNumber=$(cast block-number --rpc-url "$L1_RPC_URL" 2>/dev/null || echo "$deploymentRollupManagerBlockNumber")
@@ -392,7 +398,7 @@ L1ChainID = 2
 
 [AggSender]
 # Sign certs with the sequencer key (== on-chain aggchain committee member);
-# field is `AggsenderPrivateKey` (SignerConfig) and REQUIRES Method="local",
+# field is AggsenderPrivateKey (SignerConfig) and REQUIRES Method="local",
 # else the signer silently falls back to SequencerPrivateKeyPath (aggoracle) and
 # the cert is rejected at the committee proposer==committee[0] check.
 AggsenderPrivateKey = {Method = "local", Path = "/etc/aggkit/sequencer.keystore", Password = "$KEYSTORE_PASSWORD"}

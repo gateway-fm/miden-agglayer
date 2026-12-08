@@ -2807,7 +2807,9 @@ impl Store for InMemoryStore {
         let mut map = self.monitor_expected_mints.write();
         let generation = self
             .monitor_expected_mint_generation
-            .fetch_update(
+            // Rust 1.100 renamed `fetch_update` to `try_update` (deprecation is
+            // denied by clippy `-D warnings` on the pinned toolchain).
+            .try_update(
                 std::sync::atomic::Ordering::Relaxed,
                 std::sync::atomic::Ordering::Relaxed,
                 |generation| generation.checked_add(1),

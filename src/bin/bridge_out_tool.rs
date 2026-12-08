@@ -771,7 +771,8 @@ async fn fund_fee_asset(
                 .own_output_notes(vec![miden_protocol::note::Note::from(note)])
                 .foreign_accounts([miden_client::transaction::ForeignAccount::public(
                     target,
-                    miden_client::rpc::domain::account::AccountStorageRequirements::default(),
+                    miden_client::rpc::domain::account::AccountFetch::new()
+                        .with_vault(miden_client::rpc::domain::account::VaultFetch::Always),
                 )
                 .map_err(|e| {
                     anyhow!("declaring {} as a foreign account: {e:?}", target.to_hex())

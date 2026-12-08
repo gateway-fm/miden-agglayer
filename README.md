@@ -52,7 +52,7 @@ Operational deployment, recovery, and alert guidance lives in
 
 ## Prerequisites
 
-- Rust 1.98.1 or newer (matches `rust-version` in Cargo.toml — raised by protocol 0.16.1 / client 0.16.0; the release container currently builds with Rust nightly)
+- Rust 1.100.1 or newer (matches `rust-version` in Cargo.toml — raised by protocol 0.19.0 / client 0.19.0 / node v0.18.4; the release container builds with the same pinned toolchain)
 - Docker with Compose for the integration stack
 - Foundry (`cast`) for integration scripts
 - `jq`, Python 3, and Bash for the scripts
