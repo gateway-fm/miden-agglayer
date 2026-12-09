@@ -1,9 +1,9 @@
 # Pinned to the workspace toolchain (rust-toolchain.toml / Cargo.toml
-# rust-version = 1.98.1), not a floating nightly: on 2026-10-13 the day's
+# rust-version = 1.100.1), not a floating nightly: on 2026-10-13 the day's
 # nightly (1.101.0-nightly e9bbadf68) ICE'd in `check_well_formed` compiling
 # p3-goldilocks 0.8.0, which broke every image build (release.yml included)
 # with no change on our side. Bump this together with rust-toolchain.toml.
-FROM rust:1.98.1-slim-trixie AS builder
+FROM rust:1.100.1-slim-trixie AS builder
 
 # Refresh Cargo's native trust store before fetching dependencies. Debian's
 # DSA-6572-1 removes the roots that trust the compromised eMudhra CAs.

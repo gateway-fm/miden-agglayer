@@ -5,7 +5,7 @@ exclude = [".github/"]
 license = "MIT OR Apache-2.0"
 name = "miden-agglayer-service"
 readme = "README.md"
-rust-version = "1.98.1"
+rust-version = "1.100.1"
 version = "0.1.0"
 
 [[bin]]
@@ -33,7 +33,7 @@ path = "src/bin/bridge_autoclaim.rs"
 # testing exposes the generated proto types — the ONLY public construction
 # path for rpc TransactionRecord fixtures (consumed_note_refs is pub(crate)
 # upstream since 0.16.0).
-miden-client = { version = "=0.17.5", features = ["testing", "tonic"] }
+miden-client = { version = "=0.19.0", features = ["testing", "tonic"] }
 tempfile = "3.10"
 # test-util enables tokio's paused virtual clock (start_paused) — used by the
 # ger::poll_until_ready timing regression test to pin the exact sleep count
@@ -140,8 +140,15 @@ deadpool-postgres = { version = "0.14", optional = true }
 # pages, so it returns ALL matches with bounded memory. Only used on the pg path.
 futures-util = { version = "0.3", optional = true }
 
-# Release matrix (refreshed 2026-10-08: stable 0.17 line — node v0.17.1,
-# protocol 0.17.1, client 0.17.1):
+# Release matrix (refreshed 2026-12-07: 0.19 protocol line — node v0.18.4,
+# protocol 0.19.0, client 0.19.0). Required for the 2-of-3 validator quorum:
+# a pre-0.19 client cannot sync past the first validator-configuration change
+# (rust-sdk#2849). node v0.18.4's Cargo.lock resolves protocol 0.19.0 and VM
+# 0.36.6; the exact pins below mirror that lock so note-script MAST roots agree
+# across the node/client boundary. MSRV 1.100.1 (node + client 0.19).
+#
+# Previous matrix (2026-10-08: stable 0.17 line — node v0.17.1,
+# protocol 0.17.1, client 0.17.1), kept for the port notes below:
 #   - protocol crates (miden-protocol / miden-standards / miden-agglayer /
 #     miden-tx) = 0.17.1 (stable), exact pins kept aligned (never mix protocol
 #     releases). 0.17.1 is exactly what miden-node v0.17.1's Cargo.lock
@@ -184,15 +191,15 @@ futures-util = { version = "0.3", optional = true }
 # miden-assembly/core 0.35.x; keep these in lockstep with the deployed
 # miden-node v0.17.1 release and tighten to an exact patch if a root
 # mismatch resurfaces during the e2e regression.
-miden-base-agglayer = { package = "miden-agglayer", version = "=0.17.1" }
+miden-base-agglayer = { package = "miden-agglayer", version = "=0.19.0" }
 miden-protocol = { default-features = false, features = [
   "std",
-], version = "=0.17.1" }
-miden-standards = { default-features = false, version = "=0.17.1" }
-miden-tx = { default-features = false, version = "=0.17.1" }
+], version = "=0.19.0" }
+miden-standards = { default-features = false, version = "=0.19.0" }
+miden-tx = { default-features = false, version = "=0.19.0" }
 
-miden-assembly = { default-features = false, version = "0.35" }
-miden-core = { default-features = false, version = "0.35" }
+miden-assembly = { default-features = false, version = "0.36" }
+miden-core = { default-features = false, version = "0.36" }
 # Typed inspection of the kernel's foreign-account staleness assertion
 # (ExecutionError::OperationError → OperationError::FailedAssertion) — the
 # type sits inside miden-tx's executor error but is not re-exported by
@@ -201,14 +208,14 @@ miden-core = { default-features = false, version = "0.35" }
 # cargo unifies this to the same 0.35 build.
 miden-processor = { default-features = false, features = [
   "std",
-], version = "0.35" }
+], version = "0.36" }
 
-# miden-client 0.17.5 — stock crates.io release (see the release matrix above
+# miden-client 0.19.0 — stock crates.io release (see the release matrix above
 # for why no patch is needed). sqlite-store pinned in lockstep.
 miden-client = { default-features = false, features = [
   "tonic",
-], version = "=0.17.5" }
-miden-client-sqlite-store = { version = "=0.17.5" }
+], version = "=0.19.0" }
+miden-client-sqlite-store = { version = "=0.19.0" }
 
 [features]
 default = []

@@ -14,7 +14,7 @@ fi
 
 args=(
 	# L1 RPC node
-	--rpc-url http://$(kurtosis port print miden-cdk el-1-geth-lighthouse rpc)
+	--rpc-url http://$(kurtosis port print miden-cdk "$(kurtosis enclave inspect miden-cdk 2>/dev/null | grep -oE "el-1-[a-z]+-lighthouse" | head -1)" rpc)
 	--insecure
 	# amount in wei
 	--value 1000000000000000000

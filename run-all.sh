@@ -102,8 +102,8 @@ provision() {
   # Single source of truth is MIDEN_NODE_GIT_REF in the Makefile; this script
   # pins the same value and fails loudly if the two drift.
   MIDEN_NODE_GIT_URL="https://github.com/0xMiden/node.git"
-  MIDEN_NODE_GIT_REF="v0.17.1"
-  MIDEN_NODE_GIT_COMMIT="3d70821085e9050720fb179a54a52fe8566dfa72"
+  MIDEN_NODE_GIT_REF="v0.18.4"
+  MIDEN_NODE_GIT_COMMIT="38f73b2d6062931c4d6847763ce67560a53a346e"
   export MIDEN_NODE_GIT_URL MIDEN_NODE_GIT_REF MIDEN_NODE_GIT_COMMIT
   makefile_pin="$(git rev-parse --show-toplevel)/Makefile"
   grep -Fx "MIDEN_NODE_GIT_URL := $MIDEN_NODE_GIT_URL" "$makefile_pin" || \
@@ -126,7 +126,18 @@ provision() {
   grep -q "deploy_miden_services" "$cdkpkg/main.star" 2>/dev/null || warn "miden-cdk main.star lacks deploy_miden_services gate (already patched on main)"
   grep -q "deploy_miden_services: false" "$cdkpkg/params.yaml" 2>/dev/null || \
     sed -i 's/^miden:/miden:\n  deploy_miden_services: false/' "$cdkpkg/params.yaml" 2>/dev/null || true
-  [ -d "$WORK/kurtosis-cdk" ]   || git clone --depth 1 https://github.com/0xPolygon/kurtosis-cdk.git "$WORK/kurtosis-cdk"
+  # kurtosis-cdk is PINNED: the committed e2e configs, scripts and the anvil
+  # healthcheck assume the deterministic L1 addresses this snapshot produces
+  # (bridge 0xC8cb...fF038). Newer kurtosis-cdk (ethereum-package with reth,
+  # 60M-gas deployments) yields different addresses and transactions anvil
+  # cannot replay at its 30M block gas limit (verified 2026-12-07 on main).
+  local cdk_ref="${KURTOSIS_CDK_REF:-v0.5.20}"
+  [ -d "$WORK/kurtosis-cdk" ]   || git clone --depth 1 --branch "$cdk_ref" https://github.com/0xPolygon/kurtosis-cdk.git "$WORK/kurtosis-cdk"
+  if [ "$(git -C "$WORK/kurtosis-cdk" describe --tags --exact-match 2>/dev/null)" != "$cdk_ref" ]; then
+    git -C "$WORK/kurtosis-cdk" fetch -q --depth 1 origin "tag" "$cdk_ref" && git -C "$WORK/kurtosis-cdk" checkout -q "$cdk_ref" || \
+      die "cannot pin $WORK/kurtosis-cdk to $cdk_ref"
+  fi
+  ok "kurtosis-cdk pinned at $cdk_ref"
   # Clone-or-reuse a FETCH CACHE only — the provisioning build context is a
   # DISPOSABLE WORKTREE created at the pin-verified commit, so the cache's
   # working tree is never modified, never checked out, and no foreign edit
@@ -211,6 +222,8 @@ provision() {
     { [ "$lv" = "$MIDEN_NODE_GIT_REF" ] && [ "$lr" = "$want_rev" ]; } || \
       die "$3 was rebuilt but its labels do not match $MIDEN_NODE_GIT_REF @ ${want_rev:0:12} — image provenance unverifiable"
   }
+  # v0.18.4: genesis moved out of miden-validator into its own binary/image.
+  build_node_img miden-genesis       1     miden-genesis
   build_node_img miden-validator     50101 miden-validator
   build_node_img miden-node          57291 miden-node
   build_node_img miden-ntx-builder   50301 miden-ntx-builder

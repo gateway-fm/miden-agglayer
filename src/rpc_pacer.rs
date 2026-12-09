@@ -334,6 +334,24 @@ impl NodeRpcClient for PacedRpcClient {
         .await
     }
 
+    // client 0.19: state sync follows validator-configuration changes through
+    // `SyncChainMmrV2` (stops at every block that changes the validator set so
+    // the client can verify it against the configuration it trusts). Required
+    // for the 2-of-3 quorum switch; the client falls back to `sync_chain_mmr`
+    // on nodes that do not serve V2 (rust-sdk#2849).
+    async fn sync_chain_mmr_v2(
+        &self,
+        current_block_height: BlockNumber,
+        upper_bound: SyncTarget,
+    ) -> Result<ChainMmrInfo, RpcError> {
+        self.call(
+            "sync_chain_mmr_v2",
+            self.inner
+                .sync_chain_mmr_v2(current_block_height, upper_bound),
+        )
+        .await
+    }
+
     async fn sync_notes(
         &self,
         block_from: BlockNumber,
@@ -362,10 +380,9 @@ impl NodeRpcClient for PacedRpcClient {
 
     async fn get_account(
         &self,
-        account_id: AccountId,
         request: GetAccountRequest,
     ) -> Result<(BlockNumber, AccountProof), RpcError> {
-        self.call("get_account", self.inner.get_account(account_id, request))
+        self.call("get_account", self.inner.get_account(request))
             .await
     }
 
