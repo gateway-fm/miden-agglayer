@@ -3659,6 +3659,7 @@ dependencies = [
  "dashmap",
  "deadpool-postgres",
  "futures-util",
+ "h2",
  "hex",
  "http",
  "lru",

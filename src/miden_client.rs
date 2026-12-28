@@ -942,7 +942,15 @@ impl MidenClient {
     async fn sync(client: &mut MidenClientLib) -> anyhow::Result<SyncSummary> {
         // Retry on the next background tick. Retrying here monopolizes the
         // sole client owner forever and prevents queued writes from running.
-        let result = sync_state_bounded(client).await;
+        // One exception: a remote GOAWAY (a proxy draining the connection)
+        // never reached the node, so retry once on a fresh connection instead
+        // of marking the node dead for a whole listener pass.
+        let mut result = sync_state_bounded(client).await;
+        if result.as_ref().err().is_some_and(is_remote_goaway) {
+            metrics::counter!("miden_sync_goaway_retries_total").increment(1);
+            tracing::info!("Miden sync connection drained by remote GOAWAY; retrying once");
+            result = sync_state_bounded(client).await;
+        }
         if let Err(err) = &result {
             let kind = match err.downcast_ref::<ClientError>() {
                 Some(ClientError::RpcError(RpcError::ConnectionError(_)))
@@ -1210,6 +1218,14 @@ impl MidenClient {
     }
 }
 
+/// True iff the error chain contains an HTTP/2 GOAWAY sent by the remote end.
+fn is_remote_goaway(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<h2::Error>()
+            .is_some_and(|h| h.is_go_away() && h.is_remote())
+    })
+}
+
 /// Bound a sync attempt while holding the actual client, so a timeout drops
 /// its future before the serialized owner serves another request. This never
 /// cancels a detached writer or invents a failure after an external submit.
@@ -1363,6 +1379,19 @@ async fn wait_for_transaction_commit_inner(
 mod tests {
     use super::*;
     use miden_protocol::{Felt, Word};
+
+    #[test]
+    fn goaway_classifier_ignores_other_errors() {
+        let unavailable: anyhow::Error = ClientError::RpcError(RpcError::RequestError {
+            endpoint: miden_client::rpc::RpcEndpoint::SyncTransactions,
+            error_kind: GrpcError::Unavailable,
+            endpoint_error: None,
+            source: Some(Box::new(h2::Error::from(h2::Reason::NO_ERROR))),
+        })
+        .into();
+        assert!(!is_remote_goaway(&unavailable));
+        assert!(!is_remote_goaway(&anyhow::anyhow!("Miden sync timed out")));
+    }
 
     #[test]
     fn complete_note_response_accepts_repeated_note_ids() {
