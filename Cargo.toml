@@ -79,6 +79,8 @@ clap = { features = ["derive", "env"], version = "4.5" }
 # (DashMap chosen over RwLock<HashMap> for the hot eth_getTransactionByHash
 # read path that touches it on every aggkit poll).
 dashmap = { version = "6" }
+# Typed detection of a remote HTTP/2 GOAWAY in sync errors (same version hyper uses).
+h2 = { version = "0.4" }
 hex = { version = "0.4" }
 # 0.24.6 minimum: 0.24.5 (since yanked) shipped a broken KeyHasher — registry
 # lookups missed on (almost) every emission, so /metrics rendered frozen gauges
